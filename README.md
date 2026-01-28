@@ -346,8 +346,9 @@ We release 2 image benchmarks, [SA-Co/Gold](scripts/eval/gold/README.md) and
 
 SAM 3 can be fine-tuned on custom datasets. For detailed instructions:
 
-- **English**: See [README_TRAIN.md](README_TRAIN.md) for training documentation
-- **中文**: 查看 [README_FINETUNE_CN.md](README_FINETUNE_CN.md) 获取详细的微调指南
+- **Quick Start**: See [QUICKSTART_FINETUNE.md](QUICKSTART_FINETUNE.md) for a quick guide
+- **Full Training Guide**: See [README_TRAIN.md](README_TRAIN.md) for comprehensive training documentation
+- **中文微调指南**: 查看 [README_FINETUNE_CN.md](README_FINETUNE_CN.md) 获取详细的中文微调指南
 
 Quick start for fine-tuning:
 
