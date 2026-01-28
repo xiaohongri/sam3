@@ -342,6 +342,25 @@ We release 2 image benchmarks, [SA-Co/Gold](scripts/eval/gold/README.md) and
 
 ![SA-Co dataset](assets/sa_co_dataset.jpg?raw=true)
 
+## Training and Fine-tuning
+
+SAM 3 can be fine-tuned on custom datasets. For detailed instructions:
+
+- **Quick Start**: See [QUICKSTART_FINETUNE.md](QUICKSTART_FINETUNE.md) for a quick guide
+- **Full Training Guide**: See [README_TRAIN.md](README_TRAIN.md) for comprehensive training documentation
+- **中文微调指南**: 查看 [README_FINETUNE_CN.md](README_FINETUNE_CN.md) 获取详细的中文微调指南
+
+Quick start for fine-tuning:
+
+```bash
+# Install training dependencies
+pip install -e ".[train]"
+
+# Fine-tune on custom dataset (modify the config file paths first)
+# Note: config path is relative to sam3/train/ directory
+python sam3/train/train.py -c configs/custom/custom_finetune_example.yaml --use-cluster 0 --num-gpus 1
+```
+
 ## Development
 
 To set up the development environment:
