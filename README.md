@@ -357,6 +357,7 @@ Quick start for fine-tuning:
 pip install -e ".[train]"
 
 # Fine-tune on custom dataset (modify the config file paths first)
+# Note: config path is relative to sam3/train/ directory
 python sam3/train/train.py -c configs/custom/custom_finetune_example.yaml --use-cluster 0 --num-gpus 1
 ```
 

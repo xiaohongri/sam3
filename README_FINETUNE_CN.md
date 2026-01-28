@@ -131,102 +131,70 @@ SAM 3 使用 Hydra 配置系统来管理训练参数。您需要创建一个配�
 
 ### 创建自定义配置文件
 
-在 `sam3/train/configs/` 目录下创建您的配置文件，例如 `custom_finetune.yaml`：
+SAM 3 提供了一个完整的配置示例 `sam3/train/configs/custom/custom_finetune_example.yaml`，您可以直接复制并修改它。
+
+以下是一个简化的配置示例（**注意：这是简化版本，实际使用请参考 `custom_finetune_example.yaml` 文件**）：
 
 ```yaml
 # @package _global_
+# 注意：这是简化的示例配置，用于理解基本概念
+# 实际使用请参考 sam3/train/configs/custom/custom_finetune_example.yaml
+
 defaults:
   - _self_
 
-# ============================================================================
-# 路径配置（请修改为您自己的路径）
-# ============================================================================
+# 路径配置
 paths:
-  dataset_root: /path/to/your/dataset  # 您的数据集根目录
-  experiment_log_dir: /path/to/logs    # 训练日志保存目录
-  bpe_path: sam3/assets/bpe_simple_vocab_16e6.txt.gz  # BPE 词表路径
+  dataset_root: /path/to/your/dataset
+  experiment_log_dir: /path/to/logs
+  bpe_path: sam3/assets/bpe_simple_vocab_16e6.txt.gz
 
-# ============================================================================
-# 模型配置
-# ============================================================================
-model:
-  _target_: sam3.model_builder.build_sam3_image_model
-  checkpoint: facebook/sam3  # 使用预训练模型
+# 训练参数（简化示例）
+# 实际配置中这些参数分布在 scratch、trainer、optim 等不同部分
+scratch:
+  train_batch_size: 2  # 批次大小
+  lr_scale: 0.1  # 学习率缩放因子
+  wd: 0.1  # 权重衰减
 
-# ============================================================================
-# 数据集配置
-# ============================================================================
-dataset:
-  train:
-    _target_: sam3.train.data.torch_dataset.COCODataset
-    ann_file: ${paths.dataset_root}/train/annotations.json
-    img_folder: ${paths.dataset_root}/train/images
-  val:
-    _target_: sam3.train.data.torch_dataset.COCODataset
-    ann_file: ${paths.dataset_root}/val/annotations.json
-    img_folder: ${paths.dataset_root}/val/images
-
-# ============================================================================
-# 训练配置
-# ============================================================================
 trainer:
   _target_: sam3.train.trainer.Trainer
-  mode: train  # 训练模式
-  num_epochs: 10  # 训练轮数
-  batch_size: 2  # 批次大小，根据您的 GPU 内存调整
-  learning_rate: 1e-5  # 学习率
-  weight_decay: 0.0001  # 权重衰减
-  warmup_epochs: 1  # 预热轮数
+  mode: train
+  max_epochs: 10  # 训练轮数
+  # 更多配置参见完整示例文件
 
-# ============================================================================
-# 优化器配置
-# ============================================================================
-optim:
-  optimizer:
-    _target_: torch.optim.AdamW
-    lr: ${trainer.learning_rate}
-    weight_decay: ${trainer.weight_decay}
-  amp:
-    enabled: true  # 启用混合精度训练以节省内存
-    amp_dtype: float16
-
-# ============================================================================
-# 分布式训练配置
-# ============================================================================
 launcher:
-  num_nodes: 1  # 节点数量
-  gpus_per_node: 1  # 每个节点的 GPU 数量
+  num_nodes: 1
+  gpus_per_node: 1
   experiment_log_dir: ${paths.experiment_log_dir}
 
-# ============================================================================
-# Submitit 配置（集群/本地执行）
-# ============================================================================
 submitit:
-  use_cluster: false  # false: 本地训练, true: 集群训练
-  timeout_hour: 24  # 超时时间（小时）
-  cpus_per_task: 4  # 每个任务的 CPU 数量
-  port_range: [10000, 20000]  # 分布式训练端口范围
+  use_cluster: false  # false: 本地训练
+  timeout_hour: 24
+  cpus_per_task: 4
+  port_range: [10000, 20000]
 ```
 
 ### 配置文件说明
 
 #### 关键参数解释：
 
+**注意：** 以下参数说明基于完整的配置文件 `custom_finetune_example.yaml`
+
 1. **路径参数**
    - `dataset_root`: 数据集的根目录
    - `experiment_log_dir`: 训练日志和检查点保存位置
-   - `bpe_path`: BPE 分词器词表文件路径
+   - `bpe_path`: BPE 分词器词表文件路径（相对于仓库根目录）
 
 2. **训练参数**
-   - `num_epochs`: 训练轮数，建议从 10-50 开始
-   - `batch_size`: 批次大小，根据 GPU 内存调整（1-8）
-   - `learning_rate`: 学习率，微调建议使用较小的值（1e-5 到 1e-4）
-   - `weight_decay`: 权重衰减，防止过拟合
+   - `trainer.max_epochs`: 训练轮数，建议从 10-50 开始
+   - `scratch.train_batch_size`: 批次大小，根据 GPU 内存调整（1-8）
+   - `scratch.lr_scale`: 学习率缩放因子，微调建议使用较小的值（0.1）
+   - `scratch.wd`: 权重衰减，防止过拟合
 
 3. **分布式参数**
-   - `num_nodes`: 使用的节点数量
-   - `gpus_per_node`: 每个节点的 GPU 数量
-   - `use_cluster`: 是否使用集群（false 为本地训练）
+   - `launcher.num_nodes`: 使用的节点数量
+   - `launcher.gpus_per_node`: 每个节点的 GPU 数量
+   - `submitit.use_cluster`: 是否使用集群（false 为本地训练）
 
 ## 开始微调
 
@@ -235,10 +203,12 @@ submitit:
 ```bash
 cd sam3
 python sam3/train/train.py \
-    -c configs/custom_finetune.yaml \
+    -c configs/custom/custom_finetune_example.yaml \
     --use-cluster 0 \
     --num-gpus 1
 ```
+
+**注意：** 配置文件路径 `-c` 参数是相对于 `sam3/train/` 目录的，因为训练脚本使用 Hydra 配置模块 `sam3.train`。
 
 ### 本地多 GPU 训练
 
@@ -246,7 +216,7 @@ python sam3/train/train.py \
 
 ```bash
 python sam3/train/train.py \
-    -c configs/custom_finetune.yaml \
+    -c configs/custom/custom_finetune_example.yaml \
     --use-cluster 0 \
     --num-gpus 4
 ```
@@ -257,7 +227,7 @@ python sam3/train/train.py \
 
 ```bash
 python sam3/train/train.py \
-    -c configs/custom_finetune.yaml \
+    -c configs/custom/custom_finetune_example.yaml \
     --use-cluster 1 \
     --partition gpu_partition \
     --account your_account \
@@ -332,14 +302,18 @@ experiment_log_dir/
 ```yaml
 trainer:
   mode: val  # 评估模式
-  checkpoint_path: /path/to/checkpoint.pth
+  # 注意：检查点会自动从最后保存的checkpoint目录加载
+  # 或者您可以使用命令行参数指定检查点
 ```
 
 然后运行评估：
 
 ```bash
+# 使用命令行参数指定检查点进行评估
 python sam3/train/train.py \
-    -c configs/custom_finetune.yaml
+    -c configs/custom/custom_finetune_example.yaml \
+    trainer.mode=val \
+    trainer.checkpoint.resume=/path/to/checkpoint.pth
 ```
 
 ### 使用现有评估配置
@@ -443,15 +417,16 @@ output = response["outputs"]
 **问题**: 训练时出现 CUDA out of memory 错误
 
 **解决方案**:
-- 减小 `batch_size`（例如从 4 减到 2 或 1）
+- 减小批次大小（在配置文件中修改 `scratch.train_batch_size`）
 - 启用混合精度训练（`optim.amp.enabled: true`）
-- 减小图像分辨率
+- 减小图像分辨率（修改 `scratch.resolution`）
 - 使用梯度累积
 
 ```yaml
-trainer:
-  batch_size: 1
+scratch:
+  train_batch_size: 1  # 减小批次大小
   gradient_accumulation_steps: 4  # 累积 4 步后更新
+  resolution: 768  # 减小分辨率（从 1008 降低）
 ```
 
 ### 2. 训练不收敛
@@ -459,10 +434,10 @@ trainer:
 **问题**: Loss 不下降或训练不稳定
 
 **解决方案**:
-- 降低学习率（例如从 1e-4 降到 1e-5）
-- 增加预热轮数（`warmup_epochs`）
+- 降低学习率（在配置文件中修改 `scratch.lr_scale`，例如从 0.1 降到 0.05）
+- 增加预热步数（`scratch.scheduler_warmup`）
 - 检查数据标注质量
-- 增加训练轮数
+- 增加训练轮数（`trainer.max_epochs`）
 
 ### 3. 过拟合
 
@@ -470,7 +445,7 @@ trainer:
 
 **解决方案**:
 - 增加数据增强
-- 增加 `weight_decay`
+- 增加权重衰减（`scratch.wd`）
 - 使用更多训练数据
 - 提前停止训练
 
@@ -510,56 +485,39 @@ trainer:
 
 ```bash
 python sam3/train/train.py \
-    -c configs/custom_finetune.yaml \
-    trainer.resume_checkpoint=/path/to/checkpoint.pth
+    -c configs/custom/custom_finetune_example.yaml \
+    trainer.checkpoint.resume=/path/to/checkpoint.pth
 ```
 
 ## 高级配置
 
-### 冻结部分层
-
-如果只想微调模型的某些部分，可以冻结其他层：
-
-```yaml
-trainer:
-  freeze_patterns:
-    - "encoder.*"  # 冻结编码器
-  # 只微调解码器和头部
-```
-
 ### 自定义数据增强
 
-```yaml
-transforms:
-  train:
-    - _target_: sam3.train.transforms.basic_for_api.RandomHorizontalFlipAPI
-      p: 0.5
-    - _target_: sam3.train.transforms.basic_for_api.RandomResizeAPI
-      sizes: [480, 512, 544, 576, 608, 640, 672, 704, 736, 768, 800]
-    - _target_: sam3.train.transforms.basic_for_api.ColorJitterAPI
-      brightness: 0.2
-      contrast: 0.2
-      saturation: 0.2
-```
+完整的配置文件 `custom_finetune_example.yaml` 中已经包含了数据增强配置。数据增强在 `custom_train.train_transforms` 部分定义，包括：
+- 随机边界框扰动
+- 随机缩放和填充
+- 图像归一化
+
+您可以参考该文件中的 transforms 部分来自定义数据增强策略。
 
 ### Few-shot 学习
 
-如果只有少量标注数据（few-shot learning），可以使用以下设置：
+如果只有少量标注数据（few-shot learning），可以参考 ODinW 配置示例：
 
-```yaml
-dataset:
-  train:
-    num_samples: 10  # 每个类别只使用 10 个样本
-    seed: 42  # 随机种子以确保可重复性
+```bash
+# 10-shot 学习示例
+python sam3/train/train.py -c configs/odinw13/odinw_text_only_train.yaml
 ```
+
+ODinW 配置文件演示了如何使用少量样本进行训练。
 
 ## 性能优化建议
 
-1. **使用混合精度训练**: 可以加速训练并减少内存使用
-2. **调整批次大小**: 找到最大可用的批次大小以充分利用 GPU
-3. **使用数据增强**: 提高模型泛化能力
-4. **学习率调度**: 使用余弦退火或步进学习率调度
-5. **梯度累积**: 在内存有限时模拟更大的批次大小
+1. **使用混合精度训练**: 在配置中设置 `optim.amp.enabled: True`
+2. **调整批次大小**: 修改 `scratch.train_batch_size` 找到最佳值
+3. **使用数据增强**: 在 transforms 配置中启用多种增强方法
+4. **学习率调度**: 配置已包含 InverseSquareRootParamScheduler
+5. **梯度累积**: 设置 `scratch.gradient_accumulation_steps` 模拟更大批次
 
 ## 参考资源
 

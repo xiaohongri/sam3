@@ -32,15 +32,18 @@ cp sam3/train/configs/custom/custom_finetune_example.yaml sam3/train/configs/cus
 paths:
   dataset_root: /path/to/your/dataset
   experiment_log_dir: /path/to/logs
-  bpe_path: sam3/assets/bpe_simple_vocab_16e6.txt.gz
+  bpe_path: sam3/assets/bpe_simple_vocab_16e6.txt.gz  # Relative to repository root
 ```
 
-3. Adjust training parameters based on your needs:
+3. Adjust training parameters based on your needs (see config file for details):
 ```yaml
+scratch:
+  train_batch_size: 2      # Batch size (adjust based on GPU memory)
+  lr_scale: 0.1            # Learning rate scale for fine-tuning
+  wd: 0.1                  # Weight decay
+
 trainer:
   max_epochs: 10           # Number of training epochs
-  batch_size: 2            # Batch size (adjust based on GPU memory)
-  learning_rate: 1e-5      # Learning rate for fine-tuning
 
 launcher:
   gpus_per_node: 1         # Number of GPUs to use
@@ -73,16 +76,12 @@ tensorboard --logdir /path/to/logs/tensorboard
 
 To evaluate your fine-tuned model:
 
-1. Update the configuration:
-```yaml
-trainer:
-  mode: val
-  checkpoint_path: /path/to/checkpoint.pth
-```
-
-2. Run evaluation:
+1. Run evaluation with checkpoint:
 ```bash
-python sam3/train/train.py -c configs/custom/my_finetune.yaml
+python sam3/train/train.py \
+    -c configs/custom/my_finetune.yaml \
+    trainer.mode=val \
+    trainer.checkpoint.resume=/path/to/checkpoint.pth
 ```
 
 ## Using the Fine-tuned Model
@@ -109,20 +108,20 @@ scores = output["scores"]
 ## Common Issues
 
 ### Out of Memory
-- Reduce `batch_size` to 1
+- Reduce batch size in config: `scratch.train_batch_size: 1`
 - Enable mixed precision: `optim.amp.enabled: True`
-- Reduce image resolution
+- Reduce image resolution: `scratch.resolution: 768`
 
 ### Training Not Converging
-- Lower learning rate (e.g., 1e-5 instead of 1e-4)
-- Increase warmup epochs
+- Lower learning rate scale: `scratch.lr_scale: 0.05`
+- Increase warmup: `scratch.scheduler_warmup: 40`
 - Check data quality
 
 ### Resume Training
 ```bash
 python sam3/train/train.py \
     -c configs/custom/my_finetune.yaml \
-    trainer.resume_checkpoint=/path/to/checkpoint.pth
+    trainer.checkpoint.resume=/path/to/checkpoint.pth
 ```
 
 ## Additional Resources
