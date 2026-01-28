@@ -1,0 +1,407 @@
+# @package _global_
+# SAM 3 自定义数据集微调示例配置
+# Example configuration for fine-tuning SAM 3 on custom datasets
+
+defaults:
+  - _self_
+
+# ============================================================================
+# 路径配置 (Path Configuration) - 请修改为您自己的路径
+# ============================================================================
+paths:
+  dataset_root: <YOUR_DATASET_DIR>  # 数据集根目录，例如: /data/my_dataset
+  experiment_log_dir: <YOUR_EXPERIMENT_LOG_DIR>  # 实验日志目录，例如: /logs/sam3_finetune
+  bpe_path: sam3/assets/bpe_simple_vocab_16e6.txt.gz  # BPE 词表路径（相对于仓库根目录）
+
+# ============================================================================
+# 训练配置 (Training Configuration)
+# ============================================================================
+custom_train:
+  # 数据增强变换（训练集）
+  train_transforms:
+    - _target_: sam3.train.transforms.basic_for_api.ComposeAPI
+      transforms:
+        # 过滤拥挤的目标
+        - _target_: sam3.train.transforms.filter_query_transforms.FlexibleFilterFindGetQueries
+          query_filter:
+            _target_: sam3.train.transforms.filter_query_transforms.FilterCrowds
+        # 随机化输入边界框（数据增强）
+        - _target_: sam3.train.transforms.point_sampling.RandomizeInputBbox
+          box_noise_std: 0.1
+          box_noise_max: 20
+        # 解码 RLE 格式的掩码
+        - _target_: sam3.train.transforms.segmentation.DecodeRle
+        # 随机调整大小
+        - _target_: sam3.train.transforms.basic_for_api.RandomResizeAPI
+          sizes:
+            _target_: sam3.train.transforms.basic.get_random_resize_scales
+            size: ${scratch.resolution}
+            min_size: 480
+            rounded: false
+          max_size:
+            _target_: sam3.train.transforms.basic.get_random_resize_max_size
+            size: ${scratch.resolution}
+          square: true
+          consistent_transform: ${scratch.consistent_transform}
+        # 填充到固定大小
+        - _target_: sam3.train.transforms.basic_for_api.PadToSizeAPI
+          size: ${scratch.resolution}
+          consistent_transform: ${scratch.consistent_transform}
+        # 转换为张量
+        - _target_: sam3.train.transforms.basic_for_api.ToTensorAPI
+        # 过滤空目标
+        - _target_: sam3.train.transforms.filter_query_transforms.FlexibleFilterFindGetQueries
+          query_filter:
+            _target_: sam3.train.transforms.filter_query_transforms.FilterEmptyTargets
+        # 归一化
+        - _target_: sam3.train.transforms.basic_for_api.NormalizeAPI
+          mean: ${scratch.train_norm_mean}
+          std: ${scratch.train_norm_std}
+        # 再次过滤空目标
+        - _target_: sam3.train.transforms.filter_query_transforms.FlexibleFilterFindGetQueries
+          query_filter:
+            _target_: sam3.train.transforms.filter_query_transforms.FilterEmptyTargets
+    # 过滤目标过多的图像
+    - _target_: sam3.train.transforms.filter_query_transforms.FlexibleFilterFindGetQueries
+      query_filter:
+        _target_: sam3.train.transforms.filter_query_transforms.FilterFindQueriesWithTooManyOut
+        max_num_objects: ${scratch.max_ann_per_img}
+
+  # 验证集变换（无增强）
+  val_transforms:
+    - _target_: sam3.train.transforms.basic_for_api.ComposeAPI
+      transforms:
+        - _target_: sam3.train.transforms.basic_for_api.RandomResizeAPI
+          sizes: ${scratch.resolution}
+          max_size:
+            _target_: sam3.train.transforms.basic.get_random_resize_max_size
+            size: ${scratch.resolution}
+          square: true
+          consistent_transform: False
+        - _target_: sam3.train.transforms.basic_for_api.ToTensorAPI
+        - _target_: sam3.train.transforms.basic_for_api.NormalizeAPI
+          mean: ${scratch.train_norm_mean}
+          std: ${scratch.train_norm_std}
+
+  # 损失函数配置
+  loss:
+    _target_: sam3.train.loss.sam3_loss.Sam3LossWrapper
+    matcher: ${scratch.matcher}
+    o2m_weight: 2.0
+    o2m_matcher:
+      _target_: sam3.train.matcher.BinaryOneToManyMatcher
+      alpha: 0.3
+      threshold: 0.4
+      topk: 4
+    use_o2m_matcher_on_o2m_aux: false
+    # 边界框检测损失
+    loss_fns_find:
+      - _target_: sam3.train.loss.loss_fns.Boxes
+        weight_dict:
+          loss_bbox: 5.0
+          loss_giou: 2.0
+      - _target_: sam3.train.loss.loss_fns.IABCEMdetr
+        weak_loss: False
+        weight_dict:
+          loss_ce: 20.0
+          presence_loss: 20.0
+        pos_weight: 10.0
+        alpha: 0.25
+        gamma: 2
+        use_presence: True
+        pos_focal: false
+        pad_n_queries: 200
+        pad_scale_pos: 1.0
+    loss_fn_semantic_seg: null
+    scale_by_find_batch_size: ${scratch.scale_by_find_batch_size}
+
+# ============================================================================
+# 辅助参数 (Helper Parameters)
+# ============================================================================
+scratch:
+  enable_segmentation: False  # 设为 True 以启用分割掩码训练
+  
+  # 模型参数
+  d_model: 256
+  pos_embed:
+    _target_: sam3.model.position_encoding.PositionEmbeddingSine
+    num_pos_feats: ${scratch.d_model}
+    normalize: true
+    scale: null
+    temperature: 10000
+
+  # 边界框后处理
+  use_presence_eval: True
+  original_box_postprocessor:
+    _target_: sam3.eval.postprocessors.PostProcessImage
+    max_dets_per_img: -1
+    use_original_ids: true
+    use_original_sizes_box: true
+    use_presence: ${scratch.use_presence_eval}
+
+  # 匹配器配置
+  matcher:
+    _target_: sam3.train.matcher.BinaryHungarianMatcherV2
+    focal: true
+    cost_class: 2.0
+    cost_bbox: 5.0
+    cost_giou: 2.0
+    alpha: 0.25
+    gamma: 2
+    stable: False
+  scale_by_find_batch_size: True
+
+  # 图像处理参数
+  resolution: 1008  # 输入图像分辨率
+  consistent_transform: False
+  max_ann_per_img: 200  # 每张图像最大标注数
+
+  # 归一化参数
+  train_norm_mean: [0.5, 0.5, 0.5]
+  train_norm_std: [0.5, 0.5, 0.5]
+  val_norm_mean: [0.5, 0.5, 0.5]
+  val_norm_std: [0.5, 0.5, 0.5]
+
+  # 训练参数
+  num_train_workers: 4  # 数据加载器工作进程数（根据CPU核心数调整）
+  num_val_workers: 0
+  max_data_epochs: 20
+  target_epoch_size: 1500
+  hybrid_repeats: 1
+  context_length: 2
+  gather_pred_via_filesys: false
+
+  # 学习率和调度器参数
+  lr_scale: 0.1  # 学习率缩放因子（微调时建议使用较小的值）
+  lr_transformer: ${times:8e-4,${scratch.lr_scale}}
+  lr_vision_backbone: ${times:2.5e-4,${scratch.lr_scale}}
+  lr_language_backbone: ${times:5e-5,${scratch.lr_scale}}
+  lrd_vision_backbone: 0.9  # 视觉骨干网络的层级学习率衰减
+  wd: 0.1  # 权重衰减
+  scheduler_timescale: 20
+  scheduler_warmup: 20  # 预热步数
+  scheduler_cooldown: 20
+
+  # 批次大小配置
+  val_batch_size: 1
+  train_batch_size: 1  # 根据GPU内存调整（1-4）
+  gradient_accumulation_steps: 1  # 梯度累积步数（可用于模拟更大的批次）
+
+  # 数据整理函数
+  collate_fn_val:
+    _target_: sam3.train.data.collator.collate_fn_api
+    _partial_: true
+    repeats: ${scratch.hybrid_repeats}
+    dict_key: custom
+    with_seg_masks: ${scratch.enable_segmentation}
+
+  collate_fn:
+    _target_: sam3.train.data.collator.collate_fn_api
+    _partial_: true
+    repeats: ${scratch.hybrid_repeats}
+    dict_key: custom
+    with_seg_masks: ${scratch.enable_segmentation}
+
+# ============================================================================
+# 训练器配置 (Trainer Configuration)
+# ============================================================================
+trainer:
+  _target_: sam3.train.trainer.Trainer
+  skip_saving_ckpts: false  # 设为 false 以保存检查点
+  empty_gpu_mem_cache_after_eval: True
+  skip_first_val: True
+  max_epochs: 10  # 训练轮数（根据数据集大小调整）
+  accelerator: cuda
+  seed_value: 42
+  val_epoch_freq: 2  # 每 N 个 epoch 验证一次
+  mode: train  # 模式: 'train' 或 'val'
+  gradient_accumulation_steps: ${scratch.gradient_accumulation_steps}
+
+  # 分布式训练配置
+  distributed:
+    backend: nccl
+    find_unused_parameters: True
+    gradient_as_bucket_view: True
+
+  # 损失函数
+  loss:
+    custom: ${custom_train.loss}
+    default:
+      _target_: sam3.train.loss.sam3_loss.DummyLoss
+
+  # 数据加载器配置
+  data:
+    train:
+      _target_: sam3.train.data.torch_dataset.TorchDataset
+      dataset:
+        _target_: sam3.train.data.sam3_image_dataset.Sam3ImageDataset
+        transforms: ${custom_train.train_transforms}
+        load_segmentation: ${scratch.enable_segmentation}
+        max_ann_per_img: 500000
+        multiplier: 1
+        max_train_queries: 50000
+        max_val_queries: 50000
+        training: true
+        use_caching: False
+        # 修改以下路径为您的数据集路径
+        img_folder: ${paths.dataset_root}/train/images
+        ann_file: ${paths.dataset_root}/train/annotations.json
+
+      shuffle: True
+      batch_size: ${scratch.train_batch_size}
+      num_workers: ${scratch.num_train_workers}
+      pin_memory: True
+      drop_last: True
+      collate_fn: ${scratch.collate_fn}
+
+    val:
+      _target_: sam3.train.data.torch_dataset.TorchDataset
+      dataset:
+        _target_: sam3.train.data.sam3_image_dataset.Sam3ImageDataset
+        load_segmentation: ${scratch.enable_segmentation}
+        coco_json_loader:
+          _target_: sam3.train.data.coco_json_loaders.COCO_FROM_JSON
+          include_negatives: true
+          category_chunk_size: 2  # 根据 GPU 内存调整
+          _partial_: true
+        # 修改以下路径为您的数据集路径
+        img_folder: ${paths.dataset_root}/val/images
+        ann_file: ${paths.dataset_root}/val/annotations.json
+        transforms: ${custom_train.val_transforms}
+        max_ann_per_img: 100000
+        multiplier: 1
+        training: false
+
+      shuffle: False
+      batch_size: ${scratch.val_batch_size}
+      num_workers: ${scratch.num_val_workers}
+      pin_memory: True
+      drop_last: False
+      collate_fn: ${scratch.collate_fn_val}
+
+  # 模型配置
+  model:
+    _target_: sam3.model_builder.build_sam3_image_model
+    bpe_path: ${paths.bpe_path}
+    device: cpus
+    eval_mode: false
+    enable_segmentation: ${scratch.enable_segmentation}
+
+  # 评估指标
+  meters:
+    val:
+      custom:
+        detection:
+          _target_: sam3.eval.coco_writer.PredictionDumper
+          iou_type: "bbox"
+          dump_dir: ${launcher.experiment_log_dir}/dumps/custom
+          merge_predictions: True
+          postprocessor: ${scratch.original_box_postprocessor}
+          gather_pred_via_filesys: ${scratch.gather_pred_via_filesys}
+          maxdets: 100
+          pred_file_evaluators:
+            - _target_: sam3.eval.coco_eval_offline.CocoEvaluatorOfflineWithPredFileEvaluators
+              gt_path: ${paths.dataset_root}/val/annotations.json
+              tide: False
+              iou_type: "bbox"
+
+  # 优化器配置
+  optim:
+    # 混合精度训练（节省内存）
+    amp:
+      enabled: True
+      amp_dtype: bfloat16
+
+    optimizer:
+      _target_: torch.optim.AdamW
+
+    # 梯度裁剪
+    gradient_clip:
+      _target_: sam3.train.optim.optimizer.GradientClipper
+      max_norm: 0.1
+      norm_type: 2
+
+    # 参数组修改器（层级学习率衰减）
+    param_group_modifiers:
+      - _target_: sam3.train.optim.optimizer.layer_decay_param_modifier
+        _partial_: True
+        layer_decay_value: ${scratch.lrd_vision_backbone}
+        apply_to: 'backbone.vision_backbone.trunk'
+        overrides:
+          - pattern: '*pos_embed*'
+            value: 1.0
+
+    # 学习率和权重衰减调度
+    options:
+      lr:
+        # Transformer 学习率
+        - scheduler:
+            _target_: sam3.train.optim.schedulers.InverseSquareRootParamScheduler
+            base_lr: ${scratch.lr_transformer}
+            timescale: ${scratch.scheduler_timescale}
+            warmup_steps: ${scratch.scheduler_warmup}
+            cooldown_steps: ${scratch.scheduler_cooldown}
+        # 视觉骨干网络学习率
+        - scheduler:
+            _target_: sam3.train.optim.schedulers.InverseSquareRootParamScheduler
+            base_lr: ${scratch.lr_vision_backbone}
+            timescale: ${scratch.scheduler_timescale}
+            warmup_steps: ${scratch.scheduler_warmup}
+            cooldown_steps: ${scratch.scheduler_cooldown}
+          param_names:
+            - 'backbone.vision_backbone.*'
+        # 语言骨干网络学习率
+        - scheduler:
+            _target_: sam3.train.optim.schedulers.InverseSquareRootParamScheduler
+            base_lr: ${scratch.lr_language_backbone}
+            timescale: ${scratch.scheduler_timescale}
+            warmup_steps: ${scratch.scheduler_warmup}
+            cooldown_steps: ${scratch.scheduler_cooldown}
+          param_names:
+            - 'backbone.language_backbone.*'
+
+      weight_decay:
+        - scheduler:
+            _target_: fvcore.common.param_scheduler.ConstantParamScheduler
+            value: ${scratch.wd}
+        - scheduler:
+            _target_: fvcore.common.param_scheduler.ConstantParamScheduler
+            value: 0.0
+          param_names:
+            - '*bias*'
+          module_cls_names: ['torch.nn.LayerNorm']
+
+  # 检查点保存配置
+  checkpoint:
+    save_dir: ${launcher.experiment_log_dir}/checkpoints
+    save_freq: 2  # 每 N 个 epoch 保存一次检查点（0 表示只保存最后一个）
+
+  # 日志配置
+  logging:
+    tensorboard_writer:
+      _target_: sam3.train.utils.logger.make_tensorboard_logger
+      log_dir: ${launcher.experiment_log_dir}/tensorboard
+      flush_secs: 120
+      should_log: True
+    wandb_writer: null  # 可选：设置 Weights & Biases 日志记录器
+    log_dir: ${launcher.experiment_log_dir}/logs
+    log_freq: 10  # 每 N 个步骤记录一次日志
+
+# ============================================================================
+# 启动器和 Submitit 配置 (Launcher Configuration)
+# ============================================================================
+launcher:
+  num_nodes: 1  # 节点数（单机训练设为 1）
+  gpus_per_node: 1  # 每个节点的 GPU 数量
+  experiment_log_dir: ${paths.experiment_log_dir}
+  multiprocessing_context: forkserver
+
+submitit:
+  account: null
+  partition: null
+  qos: null
+  timeout_hour: 24  # 超时时间（小时）
+  use_cluster: False  # False: 本地训练, True: 集群训练
+  cpus_per_task: 4  # 每个任务的 CPU 数量
+  port_range: [10000, 65000]  # 分布式训练端口范围
+  constraint: null
